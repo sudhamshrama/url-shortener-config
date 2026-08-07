@@ -1,0 +1,51 @@
+# Helm values for ingress-nginx on kind.
+#
+# kind is not a cloud provider, so there is no LoadBalancer to hand out an
+# external IP. A default install would leave the Service stuck in <pending>
+# forever. These values route around that by binding the controller directly to
+# the node's ports 80/443, which the kind config maps through to the host.
+controller:
+  # Bind container ports straight to the node. Combined with extraPortMappings
+  # in kind-config.yaml, this is what makes http://shrt.localhost resolve all
+  # the way to a pod.
+  hostPort:
+    enabled: true
+    ports:
+      http: 80
+      https: 443
+
+  service:
+    # No cloud load balancer exists here, so asking for one just hangs.
+    type: ClusterIP
+
+  # Pin to the control-plane node, which kind-config.yaml labelled
+  # ingress-ready=true. Both must agree or the pod stays Pending with an
+  # unhelpful "0/3 nodes are available" message.
+  nodeSelector:
+    ingress-ready: "true"
+
+  # Control-plane nodes carry a NoSchedule taint by default. Without this
+  # toleration the nodeSelector above would match a node the scheduler is not
+  # allowed to use — a contradiction that manifests as a permanently Pending pod.
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Equal
+      effect: NoSchedule
+
+  # One replica: hostPort means only one pod can bind :80 per node anyway, so a
+  # second replica would sit Pending forever.
+  replicaCount: 1
+
+  # Modest requests so the controller does not crowd out the application on a
+  # laptop-sized cluster.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 90Mi
+
+  # Publishes the ingress status so `kubectl get ingress` shows an address
+  # rather than an empty ADDRESS column.
+  publishService:
+    enabled: false
+  extraArgs:
+    publish-status-address: localhost

@@ -1,0 +1,118 @@
+# kube-prometheus-stack, sized for a kind cluster on a laptop.
+#
+# The default values assume a real cluster with real nodes. On kind — where all
+# three "nodes" are containers sharing one 8 GB Docker VM — a default install
+# will happily get scheduled and then OOM, because Kubernetes believes each node
+# has the full 8 GB. Everything below exists to fit the stack into roughly 1 GB.
+
+prometheus:
+  prometheusSpec:
+    # 6 hours instead of 10 days. This is a demo cluster that gets deleted; long
+    # retention buys nothing and costs disk and memory.
+    retention: 6h
+    retentionSize: 2GB
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+      limits:
+        memory: 800Mi
+
+    # 30s instead of 15s. Halves the sample volume — and therefore memory — at
+    # the cost of resolution that matters only for very short spikes.
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+
+    # By default the operator only picks up ServiceMonitors carrying the release
+    # label, which silently ignores hand-written ones. These four lines are the
+    # single most common reason "my ServiceMonitor isn't working" — the resource
+    # exists, Prometheus just never looks at it.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+
+    # emptyDir: metrics do not survive a restart. Correct for a demo, wrong for
+    # production, and a deliberate choice rather than an omission.
+    storageSpec: {}
+
+grafana:
+  enabled: true
+  # Local demo only. A real deployment reads this from a Secret; this cluster is
+  # unreachable from outside the laptop and gets destroyed afterwards.
+  adminPassword: admin
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  # Persistence off — dashboards are provisioned from files, so there is nothing
+  # to lose. That is the point of dashboards-as-code.
+  persistence:
+    enabled: false
+  grafana.ini:
+    # No login screen for a local demo; makes screenshots and the demo video
+    # cleaner. Never do this anywhere reachable.
+    auth.anonymous:
+      enabled: true
+      org_role: Admin
+    auth:
+      disable_login_form: false
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 96Mi
+    storage: {}
+
+# Node-level metrics (CPU, memory, disk, network). Kept, because "is the node
+# saturated or is my app slow" is a question you genuinely need answered, and
+# it is what makes the /debug/leak OOMKill demo legible.
+nodeExporter:
+  enabled: true
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 24Mi
+    limits:
+      memory: 48Mi
+
+# Object-level metrics — pod restarts, deployment replica counts, PVC status.
+# This is where CrashLoopBackOff becomes a graphable number.
+kubeStateMetrics:
+  enabled: true
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      memory: 96Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 192Mi
+
+# Control-plane scrape targets that kind does not expose. Left enabled they
+# produce permanently-failing targets and misleading "component down" alerts —
+# noise that teaches you to ignore the dashboard.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

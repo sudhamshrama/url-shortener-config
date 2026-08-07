@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: url-shortener-dev
+  labels:
+    app.kubernetes.io/part-of: url-shortener
+    environment: dev

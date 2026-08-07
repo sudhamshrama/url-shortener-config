@@ -1,0 +1,16 @@
+# Three replicas so the PodDisruptionBudget (minAvailable: 1) leaves real
+# headroom during a node drain, and so a single pod failure is not 50% of
+# capacity.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 3
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 2

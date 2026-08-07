@@ -1,0 +1,19 @@
+# *.localhost resolves to 127.0.0.1 automatically in Chrome, Safari, and Firefox
+# — no /etc/hosts editing required. That is why the dev hostname is
+# shrt.localhost rather than something like shrt.dev.local.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: url-shortener
+spec:
+  rules:
+    - host: shrt.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

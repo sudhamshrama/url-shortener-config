@@ -1,0 +1,29 @@
+# PodDisruptionBudgets protect against *voluntary* disruption — node drains,
+# cluster upgrades, autoscaler scale-down. They do not help with crashes.
+#
+# Without one, `kubectl drain` on a node evicts every pod it holds at once. If
+# both backend replicas happen to be on that node, the service goes down during
+# what was supposed to be routine maintenance.
+#
+# minAvailable: 1 with 3 replicas lets the drain proceed, just not all at once.
+# Setting minAvailable equal to the replica count would block node drains
+# entirely and wedge cluster upgrades — a real and fairly common outage cause.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend

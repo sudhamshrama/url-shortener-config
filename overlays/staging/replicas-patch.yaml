@@ -1,0 +1,15 @@
+# Two replicas: enough to prove rolling updates and load balancing actually
+# work, without paying for prod-sized capacity.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1

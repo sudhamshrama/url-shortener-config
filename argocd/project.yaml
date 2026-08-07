@@ -1,0 +1,59 @@
+# An AppProject is ArgoCD's tenancy and blast-radius boundary.
+#
+# The default project permits everything: any repo, any cluster, any namespace,
+# any resource kind. That is fine for a single-user demo and wrong everywhere
+# else, so this defines an explicit one. It is also a good interview answer to
+# "how do you stop one team's ArgoCD app from deploying into another team's
+# namespace?"
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: url-shortener
+  namespace: argocd
+spec:
+  description: URL shortener — dev, staging, and prod
+
+  # Only this repo may be a source. A compromised or mistyped Application
+  # cannot point ArgoCD at an arbitrary repository and deploy its contents.
+  sourceRepos:
+    - https://github.com/sudhamshrama/url-shortener-config.git
+
+  # Only these namespaces may be targeted.
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: url-shortener-dev
+    - server: https://kubernetes.default.svc
+      namespace: url-shortener-staging
+    - server: https://kubernetes.default.svc
+      namespace: url-shortener-prod
+
+  # Cluster-scoped resources this project may create. Namespace is required
+  # because the Applications use CreateNamespace=true. Nothing else is allowed —
+  # notably not ClusterRole or ClusterRoleBinding, which would let an
+  # Application escalate its own privileges.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: "*"
+    - group: apps
+      kind: "*"
+    - group: batch
+      kind: "*"
+    - group: networking.k8s.io
+      kind: "*"
+    - group: policy
+      kind: "*"
+    - group: bitnami.com
+      kind: SealedSecret
+
+  # Prod syncs are manual, but a rollback should not require the same ceremony
+  # as a deploy — during an incident you want the fast path to be the safe one.
+  # This is the standard argument for making rollback frictionless.
+  roles:
+    - name: rollback
+      description: Allows rolling back to a previous synced revision
+      policies:
+        - p, proj:url-shortener:rollback, applications, sync, url-shortener/*, allow

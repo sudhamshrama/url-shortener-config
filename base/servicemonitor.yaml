@@ -1,0 +1,35 @@
+# ServiceMonitor — the Prometheus Operator's way of saying "scrape this".
+#
+# Without it, the app exposes /metrics and nothing ever reads it. The operator
+# watches for these objects and rewrites Prometheus' config accordingly, which
+# is why you never edit prometheus.yml by hand in an operator-managed cluster.
+#
+# Two things that silently break this and produce zero targets with no error:
+#
+#   1. The `selector` must match the Service's labels, not the Pod's.
+#   2. `port` is the *name* of the Service port, not a number. A numeric value
+#      here is accepted and matches nothing.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: url-shortener
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      # Attach the pod name as a label so a metric can be traced to the pod that
+      # produced it — essential when one replica misbehaves and the others are
+      # fine. Pod count is bounded, so this does not risk cardinality blowup.
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace

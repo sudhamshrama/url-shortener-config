@@ -1,0 +1,37 @@
+# Production overlay.
+#
+# Differences that matter: more replicas, a PodDisruptionBudget, debug endpoints
+# hard off, INFO logging, and a SealedSecret rather than a generated one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: url-shortener-prod
+
+resources:
+  - ../../base
+  - namespace.yaml
+  - sealed-secret.yaml
+  - pdb.yaml
+
+# Pinned to an immutable digest-style tag, never `latest`. CI rewrites this via
+# a pull request that a human must approve — that approval gate is the entire
+# difference between prod and dev in the GitOps flow.
+images:
+  - name: ghcr.io/sudhamshrama/url-shortener-backend
+    newTag: v0.1.0
+  - name: ghcr.io/sudhamshrama/url-shortener-frontend
+    newTag: v0.1.0
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - log-level=INFO
+      # Explicit rather than inherited. Someone reading this file should be able
+      # to see that failure injection is off without having to go read the base.
+      - enable-debug-endpoints=false
+      - base-url=https://shrt.example.com
+
+patches:
+  - path: replicas-patch.yaml
+  - path: ingress-patch.yaml
