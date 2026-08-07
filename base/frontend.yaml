@@ -5,6 +5,11 @@ metadata:
   labels:
     app.kubernetes.io/name: frontend
     app.kubernetes.io/part-of: url-shortener
+  annotations:
+    # Wave 2: after the migration Job (wave 1) has completed. Starting the app
+    # before the schema exists produces a crash loop that looks like an
+    # application bug and is really an ordering bug.
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 2
   selector:

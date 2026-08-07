@@ -18,7 +18,25 @@ metadata:
     app.kubernetes.io/name: migrate
     app.kubernetes.io/part-of: url-shortener
   annotations:
-    argocd.argoproj.io/hook: PreSync
+    # `Sync`, NOT `PreSync`. This was originally a PreSync hook and that was a
+    # deadlock on any first deploy:
+    #
+    #   PreSync hooks run BEFORE the sync phase. The database credentials come
+    #   from a SealedSecret, which is an ordinary resource applied DURING the
+    #   sync phase. So the migration waited forever for a Secret that could not
+    #   exist yet, and the whole Application hung on
+    #   "waiting for completion of hook batch/Job/migrate".
+    #
+    #   It never showed up locally, because there the Secret had already been
+    #   applied by hand. It only appeared on a genuine from-scratch deploy —
+    #   which is exactly the case that matters.
+    argocd.argoproj.io/hook: Sync
+    # Ordering within the sync phase. Lower waves complete first:
+    #   wave 0 (default) — Namespace, SealedSecret, ConfigMap, Services, Postgres
+    #   wave 1           — this migration Job
+    #   wave 2           — backend and frontend Deployments
+    # ArgoCD waits for each wave to become healthy before starting the next.
+    argocd.argoproj.io/sync-wave: "1"
     # Delete the previous Job before creating the new one. Job specs are largely
     # immutable, so without this the second sync fails with "field is immutable"
     # — a confusing error that stops deploys dead.
