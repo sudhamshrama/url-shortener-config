@@ -1,0 +1,106 @@
+# Alert rules.
+#
+# The governing principle here is **alert on symptoms, not causes**. A page
+# should mean "users are affected." High CPU is not a symptom — it is a fact
+# that may or may not matter. Elevated error rate is a symptom.
+#
+# The second principle is that every alert needs a `for:` duration. Without one,
+# a single scrape blip pages you at 3 AM for a condition that resolved itself in
+# fifteen seconds. That is how people learn to ignore alerts, which is far more
+# dangerous than having no alerts at all.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: url-shortener
+  labels:
+    app.kubernetes.io/part-of: url-shortener
+    # The operator's ruleSelector must match this. With
+    # ruleSelectorNilUsesHelmValues=false it picks up everything, but labelling
+    # is still correct practice.
+    release: monitoring
+spec:
+  groups:
+    - name: url-shortener.slo
+      rules:
+        # ---------------------------------------------------------------
+        # Symptom: users are getting errors.
+        # ---------------------------------------------------------------
+        - alert: HighErrorRate
+          # Ratio of 5xx to all requests over a 5-minute window. A ratio rather
+          # than an absolute count, so it means the same thing at 10 rps and at
+          # 10,000 rps.
+          expr: |
+            (
+              sum(rate(http_requests_total{job="backend",status=~"5.."}[5m]))
+              /
+              sum(rate(http_requests_total{job="backend"}[5m]))
+            ) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Error rate above 5% for 5 minutes"
+            description: >-
+              {{ $value | humanizePercentage }} of requests are failing.
+              Check recent deploys first, then database connectivity.
+            runbook: "https://github.com/sudhamshrama/url-shortener/blob/main/docs/runbooks/high-error-rate.md"
+
+        # ---------------------------------------------------------------
+        # Symptom: the service is slow.
+        # ---------------------------------------------------------------
+        - alert: HighLatencyP95
+          # p95 from the histogram. Not the average — an average of 100ms hides
+          # a p95 of 3s, and it is the p95 users complain about.
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum(rate(http_request_duration_seconds_bucket{job="backend"}[5m])) by (le)
+            ) > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p95 latency above 500ms"
+            description: "p95 is {{ $value | humanizeDuration }}. Check traces in Jaeger for the slow span."
+
+        # ---------------------------------------------------------------
+        # Symptom: the service is gone entirely.
+        # ---------------------------------------------------------------
+        - alert: BackendDown
+          expr: up{job="backend"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Backend target has been unreachable for 2 minutes"
+
+    - name: url-shortener.resources
+      rules:
+        # Cause, not symptom — so a warning rather than a page. Useful context
+        # when something else is already firing.
+        - alert: PodRestartingRepeatedly
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace=~"url-shortener.*"}[15m]) > 3
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} restarted more than 3 times in 15 minutes"
+            description: >-
+              Usually a crash loop or an OOMKill. Check `kubectl describe pod`
+              for the last termination reason.
+
+        - alert: ContainerMemoryNearLimit
+          expr: |
+            (
+              container_memory_working_set_bytes{namespace=~"url-shortener.*",container!=""}
+              /
+              on(container, pod, namespace)
+              kube_pod_container_resource_limits{resource="memory",namespace=~"url-shortener.*"}
+            ) > 0.9
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.container }} is above 90% of its memory limit"
+            description: "An OOMKill is likely imminent."

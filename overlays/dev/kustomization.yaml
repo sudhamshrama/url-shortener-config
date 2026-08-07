@@ -1,0 +1,64 @@
+# Dev overlay — the one that runs on your local kind cluster.
+#
+# Differences from base: one replica each, debug endpoints on, verbose logging,
+# a local hostname, and a throwaway generated Secret.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: url-shortener-dev
+
+resources:
+  - ../../base
+  - namespace.yaml
+
+nameSuffix: ""
+
+# The image tag CI rewrites. This single line is the seam between the CI
+# pipeline and the GitOps loop: the build workflow opens a PR that changes
+# `newTag`, and ArgoCD does the rest.
+images:
+  - name: ghcr.io/sudhamshrama/url-shortener-backend
+    newTag: dev
+  - name: ghcr.io/sudhamshrama/url-shortener-frontend
+    newTag: dev
+
+# Dev credentials, generated rather than committed as a manifest.
+#
+# This is a *throwaway local password for a database that only exists inside
+# your laptop's kind cluster*. It is not a secret in any meaningful sense, and
+# pretending otherwise by sealing it would add ceremony without adding safety.
+# Staging and prod use SealedSecrets, where the value genuinely matters.
+#
+# secretGenerator appends a content hash to the name, so changing a value
+# produces a new Secret name and therefore a new pod template hash — which
+# means the rollout actually happens. Editing a Secret in place does NOT restart
+# pods, and the resulting "why is my old password still being used" confusion is
+# a rite of passage.
+secretGenerator:
+  - name: postgres-credentials
+    literals:
+      - username=shortener
+      - password=devpassword
+      - database=shortener
+      - database-url=postgresql+psycopg://shortener:devpassword@postgres:5432/shortener
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - log-level=DEBUG
+      - enable-debug-endpoints=true
+      - base-url=http://shrt.localhost
+      # Tracing target. Empty in base, so tracing is off unless an
+      # environment explicitly wires up a collector.
+      - otlp-endpoint=http://jaeger.monitoring.svc.cluster.local:4318
+      - environment=dev
+
+patches:
+  - path: replicas-patch.yaml
+  - path: ingress-patch.yaml
+
+generatorOptions:
+  # Without this, generated resources get a `config.kubernetes.io/...` annotation
+  # that ArgoCD reports as drift on every sync.
+  disableNameSuffixHash: false

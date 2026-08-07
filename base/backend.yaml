@@ -1,0 +1,154 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: url-shortener
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Never drop below the desired count during a rollout, and add at most one
+      # extra pod. With 2 replicas this means: start a third, wait for it to pass
+      # readiness, then retire an old one. That is what makes the update
+      # zero-downtime rather than merely fast.
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: url-shortener
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          # Overwritten per environment by the kustomize images transformer.
+          # CI bumps the tag here via a pull request — this line is the seam
+          # between the CI pipeline and the GitOps loop.
+          image: ghcr.io/sudhamshrama/url-shortener-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: database-url
+            # APP_VERSION and GIT_SHA are deliberately NOT set here.
+            #
+            # They are baked into the image at build time from CI's build-args,
+            # so the image is the authority on which build it is. Sourcing them
+            # from a ConfigMap instead lets the two disagree — and they did:
+            # the image said 0.1.0-dev while /version reported 0.0.0/unknown,
+            # because the ConfigMap placeholder won. A version endpoint that can
+            # report a different build than the one actually running is worse
+            # than having no version endpoint at all.
+            - name: BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: base-url
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: log-level
+            - name: ENABLE_DEBUG_ENDPOINTS
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: enable-debug-endpoints
+            - name: OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: otlp-endpoint
+            - name: ENVIRONMENT
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: environment
+          # Requests are what the scheduler uses to place the pod; limits are the
+          # hard ceiling. Setting a memory limit equal to the request avoids the
+          # noisy-neighbour problem, and is what makes /debug/leak produce a
+          # clean OOMKill we can demonstrate.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          # No CPU limit on purpose. CPU is compressible — exceeding it throttles
+          # rather than kills — and a low CPU limit causes latency spikes that
+          # look like application bugs. Requests alone give the scheduler what it
+          # needs. This is a deliberate, defensible choice, not an oversight.
+          startupProbe:
+            # Buys slow starts time without making liveness lenient. Until this
+            # succeeds, liveness and readiness are not evaluated at all.
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            # /ready checks the database. A pod that cannot reach Postgres is
+            # pulled from the Service, but not restarted — it will recover.
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          volumeMounts:
+            # readOnlyRootFilesystem is on, so anything that needs to write gets
+            # an explicit emptyDir. This is the pattern: deny by default, then
+            # grant precisely what is required.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      # Give in-flight requests time to finish before SIGKILL.
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: url-shortener
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,11 @@
+# Never commit unsealed secrets. The SealedSecret ciphertext IS committed —
+# that is the entire point of sealing — but plaintext input never is.
+*-secret-plain.yaml
+secrets-plain/
+*.key
+
+# Rendered output, for debugging only
+rendered/
+*.rendered.yaml
+
+.DS_Store

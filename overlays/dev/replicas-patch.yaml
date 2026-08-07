@@ -1,0 +1,19 @@
+# Single replicas in dev. Two of everything on a kind cluster running on a
+# laptop is wasted memory, and dev is where you want headroom for the
+# observability stack later.
+#
+# Strategic merge patches: only the fields named here are changed, everything
+# else in the base is preserved.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1

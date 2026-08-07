@@ -1,0 +1,82 @@
+# Loki in single-binary mode.
+#
+# Loki's central design choice — and the reason it was picked over
+# Elasticsearch here — is that it indexes only *labels*, never the log text.
+# Elasticsearch builds a full inverted index of every term, which is why it
+# needs 2-4 GB of heap to be useful. Loki stores compressed log chunks and
+# brute-forces the text at query time, so it runs in a few hundred MB.
+#
+# The trade-off is real: arbitrary full-text search across a huge time range is
+# slower in Loki. In exchange, it fits on a laptop and costs a fraction to run,
+# and label-scoped queries (which is what you actually do during an incident)
+# are fast.
+deploymentMode: SingleBinary
+
+loki:
+  auth_enabled: false
+
+  commonConfig:
+    replication_factor: 1
+
+  storage:
+    type: filesystem
+
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+
+  limits_config:
+    retention_period: 24h
+    # Kubernetes clocks and container log timestamps can disagree slightly;
+    # rejecting slightly-old entries loses logs for no good reason.
+    reject_old_samples: false
+
+  # Loki 3.x requires this to be set explicitly in single-binary mode.
+  useTestSchema: false
+
+singleBinary:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  persistence:
+    enabled: true
+    size: 2Gi
+
+# Everything below is the microservices topology — irrelevant in single-binary
+# mode, and left running by default in some chart versions. Explicitly zeroed so
+# nothing unnecessary is scheduled on an already-tight cluster.
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+
+# The chart bundles a gateway (nginx) and a self-monitoring stack. Neither is
+# needed here and both cost memory.
+gateway:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+monitoring:
+  selfMonitoring:
+    enabled: false
+    grafanaAgent:
+      installOperator: false

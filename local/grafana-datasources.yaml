@@ -1,0 +1,58 @@
+# Grafana datasources, provisioned as a ConfigMap.
+#
+# The kube-prometheus-stack Grafana runs a sidecar that watches for ConfigMaps
+# labelled `grafana_datasource: "1"` and drops their contents into Grafana's
+# provisioning directory. That is why this needs no Grafana restart and no
+# clicking through the UI — datasources as code, same as dashboards.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-extra-datasources
+  namespace: monitoring
+  labels:
+    grafana_datasource: "1"
+data:
+  loki-jaeger.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        type: loki
+        # Pinned explicitly. Without a uid Grafana generates a random one, and
+        # the Jaeger datasource's tracesToLogsV2 link below — which references
+        # `loki` by uid — then points at nothing. The link renders, does nothing
+        # when clicked, and reports no error.
+        uid: loki
+        access: proxy
+        url: http://loki.monitoring.svc.cluster.local:3100
+        jsonData:
+          # THIS is the piece that makes the three signals one system.
+          #
+          # derivedFields scans each log line for a pattern and turns the match
+          # into a clickable link. Our logs are JSON with a trace_id field, so a
+          # log line becomes a one-click jump to the exact trace in Jaeger.
+          #
+          # Without it you are copy-pasting trace IDs between two browser tabs
+          # at 3 AM, which is precisely when you least want to be doing that.
+          derivedFields:
+            - name: TraceID
+              matcherRegex: '"trace_id":\s*"([a-f0-9]+)"'
+              url: '$${__value.raw}'
+              datasourceUid: jaeger
+              urlDisplayLabel: 'View trace'
+
+      - name: Jaeger
+        type: jaeger
+        uid: jaeger
+        access: proxy
+        url: http://jaeger.monitoring.svc.cluster.local:16686
+        jsonData:
+          # The reverse link: from a trace, jump to the logs for that same pod
+          # and time window.
+          tracesToLogsV2:
+            datasourceUid: loki
+            spanStartTimeShift: '-2m'
+            spanEndTimeShift: '2m'
+            filterByTraceID: true
+            tags:
+              - key: 'k8s.pod.name'
+                value: 'pod'

@@ -1,0 +1,101 @@
+# Schema migrations as a discrete Job, not as an app-startup side effect.
+#
+# The alternative — running `alembic upgrade head` when the API boots — breaks
+# as soon as there is more than one replica: every pod races to apply the same
+# DDL simultaneously. Postgres will serialise them with locks and most will
+# fail, so the deployment flaps.
+#
+# A Job runs exactly once per deploy, to completion, before anything else
+# depends on it. ArgoCD's PreSync hook is what enforces that ordering: the Job
+# must succeed before the Deployments are updated. If the migration fails, the
+# sync stops and the old version keeps serving traffic — which is precisely the
+# behaviour you want.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/part-of: url-shortener
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    # Delete the previous Job before creating the new one. Job specs are largely
+    # immutable, so without this the second sync fails with "field is immutable"
+    # — a confusing error that stops deploys dead.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  # Clean up automatically 5 minutes after finishing, so old Jobs do not pile up.
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+        app.kubernetes.io/part-of: url-shortener
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # Postgres may still be starting when the Job is created. Rather than
+      # relying on backoffLimit retries — which produce alarming Error pods in
+      # the dashboard — wait explicitly for the database to accept connections.
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:17-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -h postgres -p 5432 -U "$POSTGRES_USER"; do
+                echo "waiting for postgres..."
+                sleep 2
+              done
+              echo "postgres is ready"
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: username
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: migrate
+          image: ghcr.io/sudhamshrama/url-shortener-backend:latest
+          command: ["alembic", "upgrade", "head"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: database-url
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

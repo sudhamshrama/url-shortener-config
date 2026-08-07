@@ -1,0 +1,28 @@
+# Ingress: one hostname, one origin, two backends.
+#
+# Everything goes to the frontend, which serves static files and proxies /api
+# and unknown paths to the backend via nginx. Routing /api here at the ingress
+# instead would also work, but keeping one entrypoint means the browser only
+# ever sees one origin — no CORS — and the routing logic lives in one place
+# rather than being split between nginx and the ingress controller.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: url-shortener
+  labels:
+    app.kubernetes.io/name: url-shortener
+    app.kubernetes.io/part-of: url-shortener
+spec:
+  ingressClassName: nginx
+  rules:
+    # Overridden per environment by the overlays.
+    - host: shrt.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

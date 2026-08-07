@@ -1,0 +1,42 @@
+# kind cluster for local development.
+#
+# "Kubernetes IN Docker" — each node is a container running a full kubelet and
+# control plane. Same Kubernetes API as a managed cluster, no cloud bill, and it
+# tears down in seconds.
+#
+# Create with:
+#   kind create cluster --name shrt --config local/kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      # Label the node so the ingress controller's nodeSelector can find it.
+      # The kind ingress-nginx manifest requires this exact label; without it the
+      # controller pod sits Pending forever with no obvious explanation.
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    extraPortMappings:
+      # This is the piece that makes the cluster reachable from macOS.
+      #
+      # Without it there is no route from your browser into the cluster network,
+      # and the only way in is `kubectl port-forward` — which handles one service
+      # at a time and dies when the pod restarts. Mapping the host's 80/443 onto
+      # the node means http://shrt.localhost just works, exactly as a real
+      # ingress would.
+      - containerPort: 80
+        hostPort: 80
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 443
+        protocol: TCP
+
+  # Two workers so scheduling is actually exercised: pod anti-affinity, node
+  # drains, and PodDisruptionBudgets all become meaningful. A single-node
+  # cluster hides scheduling problems until they appear in a real environment.
+  - role: worker
+  - role: worker

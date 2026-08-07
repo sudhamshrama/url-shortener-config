@@ -1,0 +1,128 @@
+# Postgres as a StatefulSet.
+#
+# Why StatefulSet rather than Deployment, since there is only one replica:
+#
+#   * Stable identity. The pod is always `postgres-0`, so its PersistentVolume
+#     is always reattached to the same pod. A Deployment's pods get random
+#     names and would need a shared volume, which for a database is wrong.
+#   * volumeClaimTemplates. Each replica gets its own PVC automatically. A
+#     Deployment would need the PVC declared separately and shared, which
+#     silently corrupts data the moment you scale past one.
+#   * Ordered, graceful lifecycle. Scaling and rolling updates happen one pod at
+#     a time, in order — which is what a database cluster needs.
+#
+# This single-replica setup is honest about what it is: durable across pod
+# restarts and reschedules, but not highly available. Real HA needs streaming
+# replication and automated failover, which is what an operator like CloudNativePG
+# exists to do. Running one here is a deliberate scope decision, not an oversight.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: url-shortener
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: url-shortener
+    spec:
+      securityContext:
+        # 999 is the postgres user in the official image.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        # fsGroup makes the kubelet chown the mounted volume to this group.
+        # Without it, Postgres cannot write to its own data directory and the
+        # pod crash-loops with a permissions error — a very common first-time
+        # StatefulSet failure.
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: password
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: database
+            # The official image refuses to initialise into a non-empty
+            # directory, and a mounted PV contains lost+found. Putting the data
+            # in a subdirectory sidesteps it. Another classic first-run failure.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "shortener", "-d", "shortener"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "shortener", "-d", "shortener"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      terminationGracePeriodSeconds: 60
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# Headless Service (clusterIP: None). For a StatefulSet this gives each pod a
+# stable DNS name — postgres-0.postgres.<namespace>.svc.cluster.local — rather
+# than load-balancing across replicas, which is meaningless for a database.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: url-shortener
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

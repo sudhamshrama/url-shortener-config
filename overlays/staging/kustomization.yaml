@@ -1,0 +1,36 @@
+# Staging overlay.
+#
+# Deliberately production-shaped: same SealedSecret mechanism, same
+# debug-endpoints-off posture. The only real differences are scale and the fact
+# that ArgoCD auto-syncs this environment while prod requires approval.
+#
+# The value of staging is precisely that it is NOT more permissive than prod.
+# A staging environment with debug endpoints on and plaintext secrets proves
+# nothing about whether prod will work.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: url-shortener-staging
+
+resources:
+  - ../../base
+  - namespace.yaml
+  - sealed-secret.yaml
+
+images:
+  - name: ghcr.io/sudhamshrama/url-shortener-backend
+    newTag: staging
+  - name: ghcr.io/sudhamshrama/url-shortener-frontend
+    newTag: staging
+
+configMapGenerator:
+  - name: app-config
+    behavior: merge
+    literals:
+      - log-level=INFO
+      - enable-debug-endpoints=false
+      - base-url=http://shrt-staging.localhost
+
+patches:
+  - path: replicas-patch.yaml
+  - path: ingress-patch.yaml
