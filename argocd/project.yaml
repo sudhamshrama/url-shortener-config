@@ -48,6 +48,17 @@ spec:
       kind: "*"
     - group: bitnami.com
       kind: SealedSecret
+    # Monitoring CRDs. Added after the fact — and the omission is instructive:
+    # the base gained a ServiceMonitor and a PrometheusRule in a later change,
+    # and ArgoCD refused to sync them with "resource ... is not permitted in
+    # project url-shortener". That is the whitelist doing exactly its job.
+    #
+    # The lesson is that this list is a real allowlist with real consequences,
+    # not boilerplate — every new resource kind is a deliberate decision. The
+    # alternative (group "*", kind "*") would have silently allowed anything,
+    # including resources that could escalate privilege.
+    - group: monitoring.coreos.com
+      kind: "*"
 
   # Prod syncs are manual, but a rollback should not require the same ceremony
   # as a deploy — during an incident you want the fast path to be the safe one.
