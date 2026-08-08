@@ -37,6 +37,30 @@ loki:
     # rejecting slightly-old entries loses logs for no good reason.
     reject_old_samples: false
 
+    # Disable query splitting and shardable-query parallelism.
+    #
+    # Loki's query-frontend normally splits a long time range into sub-queries
+    # and shards them across queriers. In single-binary mode that path failed
+    # here with `failed mapping AST err="context canceled"` and returned ZERO
+    # rows -- with HTTP 200 and no error surfaced to the caller.
+    #
+    # The symptom was maddening: a 9-minute query returned data while a
+    # 1-hour query over the same logs returned nothing, so the dashboard
+    # looked empty while the data was demonstrably present. An empty result
+    # that is indistinguishable from "no logs exist" is the worst kind of
+    # failure.
+    #
+    # There is one process here; there is nothing to parallelise across.
+    split_queries_by_interval: 0
+    max_query_parallelism: 1
+    tsdb_max_query_parallelism: 1
+
+  querier:
+    max_concurrent: 2
+
+  frontend:
+    max_outstanding_per_tenant: 256
+
   # Loki 3.x requires this to be set explicitly in single-binary mode.
   useTestSchema: false
 
