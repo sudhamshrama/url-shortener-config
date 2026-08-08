@@ -8,19 +8,18 @@ kind: Kustomization
 namespace: url-shortener-dev
 
 resources:
-  - ../../base
-  - namespace.yaml
+- ../../base
+- namespace.yaml
 
-nameSuffix: ""
 
 # The image tag CI rewrites. This single line is the seam between the CI
 # pipeline and the GitOps loop: the build workflow opens a PR that changes
 # `newTag`, and ArgoCD does the rest.
 images:
-  - name: ghcr.io/sudhamshrama/url-shortener-backend
-    newTag: dev
-  - name: ghcr.io/sudhamshrama/url-shortener-frontend
-    newTag: dev
+- name: ghcr.io/sudhamshrama/url-shortener-backend
+  newTag: 389500807f2f695617d42896f4f261e3561137c9
+- name: ghcr.io/sudhamshrama/url-shortener-frontend
+  newTag: 389500807f2f695617d42896f4f261e3561137c9
 
 # Dev credentials, generated rather than committed as a manifest.
 #
@@ -35,30 +34,29 @@ images:
 # pods, and the resulting "why is my old password still being used" confusion is
 # a rite of passage.
 secretGenerator:
-  - name: postgres-credentials
-    literals:
-      - username=shortener
-      - password=devpassword
-      - database=shortener
-      - database-url=postgresql+psycopg://shortener:devpassword@postgres:5432/shortener
+- literals:
+  - username=shortener
+  - password=devpassword
+  - database=shortener
+  - database-url=postgresql+psycopg://shortener:devpassword@postgres:5432/shortener
+  name: postgres-credentials
 
-configMapGenerator:
-  - name: app-config
-    behavior: merge
-    literals:
-      - log-level=DEBUG
-      - enable-debug-endpoints=true
-      - base-url=http://shrt.localhost
       # Tracing target. Empty in base, so tracing is off unless an
       # environment explicitly wires up a collector.
-      - otlp-endpoint=http://jaeger.monitoring.svc.cluster.local:4318
-      - environment=dev
+configMapGenerator:
+- behavior: merge
+  literals:
+  - log-level=DEBUG
+  - enable-debug-endpoints=true
+  - base-url=http://shrt.localhost
+  - otlp-endpoint=http://jaeger.monitoring.svc.cluster.local:4318
+  - environment=dev
+  name: app-config
 
 patches:
-  - path: replicas-patch.yaml
-  - path: ingress-patch.yaml
+- path: replicas-patch.yaml
+- path: ingress-patch.yaml
 
-generatorOptions:
   # Without this, generated resources get a `config.kubernetes.io/...` annotation
   # that ArgoCD reports as drift on every sync.
-  disableNameSuffixHash: false
+generatorOptions: {}
