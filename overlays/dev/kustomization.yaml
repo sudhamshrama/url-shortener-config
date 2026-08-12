@@ -17,9 +17,9 @@ resources:
 # `newTag`, and ArgoCD does the rest.
 images:
 - name: ghcr.io/sudhamshrama/url-shortener-backend
-  newTag: 0f78c969bd3e8a12eb803682ec876726ac8c1760
+  newTag: cd5e04dbc7924546af706ad1d389728c5553f517
 - name: ghcr.io/sudhamshrama/url-shortener-frontend
-  newTag: 0f78c969bd3e8a12eb803682ec876726ac8c1760
+  newTag: cd5e04dbc7924546af706ad1d389728c5553f517
 
 # Dev credentials, generated rather than committed as a manifest.
 #
