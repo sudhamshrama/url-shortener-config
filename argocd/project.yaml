@@ -2,9 +2,8 @@
 #
 # The default project permits everything: any repo, any cluster, any namespace,
 # any resource kind. That is fine for a single-user demo and wrong everywhere
-# else, so this defines an explicit one. It is also a good interview answer to
-# "how do you stop one team's ArgoCD app from deploying into another team's
-# namespace?"
+# else, so this defines an explicit one. It is what stops one team's ArgoCD
+# application from deploying into another team's namespace.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
